@@ -836,8 +836,8 @@
       return out;
     }
 
-    var STATE_KEY = "ny2027_state_v3";
-    var DATA_KEY = "ny2027_data_v3";
+    var STATE_KEY = "ny2027_state_v4";
+    var DATA_KEY = "ny2027_data_v4";
 
     var state = {};
     var datasets = createDefaultData();
@@ -846,10 +846,15 @@
     var openSwipe = null;
 
     var lastSyncOk = 0;
+    var consecutiveFailures = 0;
     var isSyncing = false;
-    var recentLocalState = {};
     var lastDatasetsJson = "";
     var lastSyncError = "";
+
+    // Очередь неотправленных изменений (если пропала сеть)
+    var pendingState = {};
+    var datasetsDirty = false;
+    var isFlushing = false;
 
     function loadLocal() {
       try {
@@ -892,10 +897,11 @@
       }
     }
 
+    // ИСПРАВЛЕНО: всегда добавляем "/" перед ".json", включая корень базы
     function apiUrl(path) {
       var base = DB_URL.replace(/\/+$/, "");
       if (!path || path === "/") {
-        path = "";
+        path = "/";
       } else if (path.charAt(0) !== "/") {
         path = "/" + path;
       }
@@ -918,47 +924,110 @@
       });
     }
 
+    function hasPendingWrites() {
+      return Object.keys(pendingState).length > 0 || datasetsDirty;
+    }
+
+    function flushPending() {
+      if (isFlushing || !hasPendingWrites()) return Promise.resolve(true);
+      isFlushing = true;
+
+      var stateKeys = Object.keys(pendingState);
+      var stateSnapshot = {};
+      stateKeys.forEach(function(k) { stateSnapshot[k] = pendingState[k]; });
+
+      var chain = Promise.resolve();
+
+      if (stateKeys.length > 0) {
+        var patch = {};
+        stateKeys.forEach(function(k) {
+          patch[k] = pendingState[k] ? true : null;
+        });
+        chain = chain.then(function() {
+          return fetchJson("/state", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(patch)
+          }).then(function() {
+            stateKeys.forEach(function(k) {
+              if (pendingState[k] === stateSnapshot[k]) {
+                delete pendingState[k];
+              }
+            });
+          });
+        });
+      }
+
+      if (datasetsDirty) {
+        var dsSnapshot = JSON.stringify(datasets);
+        chain = chain.then(function() {
+          return fetchJson("/datasets", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: dsSnapshot
+          }).then(function() {
+            lastDatasetsJson = dsSnapshot;
+            datasetsDirty = false;
+          });
+        });
+      }
+
+      return chain.then(function() {
+        lastSyncOk = Date.now();
+        consecutiveFailures = 0;
+        setBadge("online");
+        isFlushing = false;
+        return true;
+      }).catch(function(err) {
+        lastSyncError = err && err.message ? err.message : "Ошибка отправки";
+        isFlushing = false;
+        return false;
+      });
+    }
+
     function syncNow(force) {
       if (isSyncing) return Promise.resolve(false);
       if (!force && document.hidden) return Promise.resolve(false);
       isSyncing = true;
       lastSyncError = "";
 
-      return fetchJson("", { method: "GET" }).then(function(root) {
+      return flushPending().then(function() {
+        return fetchJson("/", { method: "GET" });
+      }).then(function(root) {
         lastSyncOk = Date.now();
-        lastSyncError = "";
+        consecutiveFailures = 0;
         setBadge("online");
 
         if (!root || typeof root !== "object") {
-          return fetchJson("", {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ state: {}, datasets: datasets })
-          }).then(function() { return true; });
+          datasetsDirty = true;
+          return flushPending().then(function() { return true; });
         }
 
-        var hasRemoteDatasets = root.datasets && typeof root.datasets === "object" && Object.keys(root.datasets).length > 0;
-        if (hasRemoteDatasets) {
-          var normRemote = normalizeData(root.datasets);
-          var remoteJson = JSON.stringify(normRemote);
-          if (remoteJson !== lastDatasetsJson) {
-            datasets = normRemote;
-            lastDatasetsJson = remoteJson;
-            saveLocal();
-            renderAll();
+        // 1. Списки (если нет неотправленных локальных изменений)
+        if (!datasetsDirty) {
+          var hasRemoteDatasets = root.datasets && typeof root.datasets === "object" && Object.keys(root.datasets).length > 0;
+          if (hasRemoteDatasets) {
+            var normRemote = normalizeData(root.datasets);
+            var remoteJson = JSON.stringify(normRemote);
+            if (remoteJson !== lastDatasetsJson) {
+              datasets = normRemote;
+              lastDatasetsJson = remoteJson;
+              saveLocal();
+              renderAll();
+            }
+          } else {
+            datasetsDirty = true;
+            return flushPending().then(function() { return true; });
           }
-        } else {
-          pushDatasets();
         }
 
+        // 2. Отметки (не перезаписываем то, что ещё в очереди на отправку)
         var remoteState = (root.state && typeof root.state === "object") ? root.state : {};
-        var now = Date.now();
         var changed = false;
 
         Object.keys(remoteState).forEach(function(k) {
           if (remoteState[k]) {
-            var protectedKey = recentLocalState[k] && now < recentLocalState[k];
-            if (!state[k] && !protectedKey) {
+            if (!pendingState.hasOwnProperty(k) && !state[k]) {
               state[k] = true;
               changed = true;
             }
@@ -967,8 +1036,7 @@
 
         Object.keys(state).forEach(function(k) {
           if (!remoteState[k]) {
-            var protectedKey = recentLocalState[k] && now < recentLocalState[k];
-            if (!protectedKey) {
+            if (!pendingState.hasOwnProperty(k)) {
               delete state[k];
               changed = true;
             }
@@ -982,8 +1050,9 @@
         return true;
       }).catch(function(err) {
         lastSyncError = (err && err.message) ? err.message : "Ошибка сети";
+        consecutiveFailures++;
         console.warn("Sync error:", err);
-        if (Date.now() - lastSyncOk > 8000) {
+        if (consecutiveFailures >= 3 || Date.now() - lastSyncOk > 12000) {
           setBadge("local");
         }
         return false;
@@ -1002,41 +1071,19 @@
       });
     }
 
-    function pushStateKey(id, val) {
-      recentLocalState[id] = Date.now() + 6000;
-      var urlPath = "/state/" + encodeURIComponent(id);
-      var opts;
-      if (val) {
-        opts = {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: "true"
-        };
-      } else {
-        opts = { method: "DELETE" };
-      }
-      return fetchJson(urlPath, opts).then(function() {
-        lastSyncOk = Date.now();
-        setBadge("online");
-      }).catch(function(err) {
-        lastSyncError = err && err.message ? err.message : "Ошибка записи";
-        setBadge("local");
+    function queueStateChange(id, val) {
+      pendingState[id] = !!val;
+      flushPending().then(function(ok) {
+        if (!ok) syncNow(false);
       });
     }
 
-    function pushDatasets() {
+    function queueDatasetsChange() {
+      datasetsDirty = true;
       lastDatasetsJson = JSON.stringify(datasets);
       saveLocal();
-      return fetchJson("/datasets", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(datasets)
-      }).then(function() {
-        lastSyncOk = Date.now();
-        setBadge("online");
-      }).catch(function(err) {
-        lastSyncError = err && err.message ? err.message : "Ошибка записи";
-        setBadge("local");
+      flushPending().then(function(ok) {
+        if (!ok) syncNow(false);
       });
     }
 
@@ -1061,7 +1108,7 @@
       haptic();
       closeSwipe();
       renderAll();
-      pushStateKey(id, next);
+      queueStateChange(id, next);
       showToast(next ? "✅ Готово: " + name : "⬜ Ожидает: " + name);
     }
 
@@ -1091,8 +1138,8 @@
 
       removeFromDatasets(datasets, tabKey, itemId);
       delete state[itemId];
-      pushDatasets();
-      pushStateKey(itemId, false);
+      pendingState[itemId] = false;
+      queueDatasetsChange();
       renderAll();
       showToast("🗑 Удалено: " + itemName);
     }
@@ -1100,32 +1147,16 @@
     function resetSection(tab) {
       if (!confirm("Сбросить все отметки готовности в этом разделе у всех?")) return;
       var dataset = datasets[tab] || [];
-      var patch = {};
-      var now = Date.now();
-
       dataset.forEach(function(group) {
         if (!group.items) return;
         group.items.forEach(function(item) {
           delete state[item.id];
-          recentLocalState[item.id] = now + 6000;
-          patch[item.id] = null;
+          pendingState[item.id] = false;
         });
       });
-
       saveLocal();
       renderAll();
-
-      fetchJson("/state", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(patch)
-      }).then(function() {
-        lastSyncOk = Date.now();
-        setBadge("online");
-      }).catch(function() {
-        setBadge("local");
-      });
-
+      flushPending();
       showToast("🔄 Отметки сброшены");
     }
 
@@ -1194,7 +1225,7 @@
       }
       targetGroup.items.push(newItem);
 
-      pushDatasets();
+      queueDatasetsChange();
       haptic();
       closeAddModal();
       renderAll();
@@ -1291,7 +1322,6 @@
       card.addEventListener("pointerup", pointerUp);
       card.addEventListener("pointercancel", pointerCancel);
 
-      // Переключение ТОЛЬКО при нажатии на квадратик .chk
       card.addEventListener("click", function(e) {
         if (swipedRecently) {
           e.preventDefault();
@@ -1463,6 +1493,10 @@
       }
     });
 
+    window.addEventListener("online", function() {
+      syncNow(true);
+    });
+
     loadLocal();
     renderAll();
     setBadge("connecting");
@@ -1470,7 +1504,7 @@
 
     setInterval(function() {
       if (!document.hidden) syncNow(false);
-    }, 2000);
+    }, 3500);
 
     document.addEventListener("visibilitychange", function() {
       if (!document.hidden) syncNow(true);
