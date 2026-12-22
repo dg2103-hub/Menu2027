@@ -7,7 +7,6 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>Новогоднее меню 2027</title>
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     :root {
       --bg: #0b1220;
@@ -59,8 +58,15 @@
       font-size: 18px;
       font-weight: 800;
       display: flex;
-      align-items: center;
+      align-items: baseline;
       gap: 6px;
+    }
+
+    .ver {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      opacity: 0.85;
     }
 
     .sync-badge {
@@ -515,7 +521,7 @@
 
   <header>
     <div class="title-row">
-      <h1>🎄 Новогоднее меню</h1>
+      <h1>🎄 Новогоднее меню <span class="ver">v5</span></h1>
       <span id="syncBadge" class="sync-badge local" onclick="forceSync()">🟡 Подключение...</span>
     </div>
 
@@ -624,15 +630,35 @@
   <div id="toast">✅ Готово!</div>
 
   <script>
-    var DB_URL = "https://kredit-ebe77-default-rtdb.europe-west1.firebasedatabase.app/";
+    var APP_VERSION = "v5";
 
-    var tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
-    try {
-      if (tg) {
-        tg.ready();
-        tg.expand();
-      }
-    } catch (e) {}
+    // Несколько вариантов адреса базы на случай проблем с DNS в WebView
+    var ENDPOINTS = [
+      "https://kredit-ebe77-default-rtdb.europe-west1.firebasedatabase.app",
+      "https://kredit-ebe77-default-rtdb.firebaseio.com"
+    ];
+    var activeEndpointIdx = 0;
+
+    // ================== НЕБЛОКИРУЮЩАЯ ЗАГРУЗКА TELEGRAM SDK ==================
+    var tg = null;
+    function initTg() {
+      try {
+        if (window.Telegram && window.Telegram.WebApp) {
+          tg = window.Telegram.WebApp;
+          tg.ready();
+          tg.expand();
+        }
+      } catch (e) {}
+    }
+    (function loadTgScript() {
+      var s = document.createElement("script");
+      s.src = "https://telegram.org/js/telegram-web-app.js";
+      s.async = true;
+      s.onload = initTg;
+      s.onerror = function() {};
+      document.head.appendChild(s);
+      setTimeout(initTg, 800);
+    })();
 
     function haptic() {
       try {
@@ -647,7 +673,7 @@
       el.textContent = text;
       el.classList.add('show');
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(function() { el.classList.remove('show'); }, 1800);
+      toastTimer = setTimeout(function() { el.classList.remove('show'); }, 2200);
     }
 
     function createDefaultData() {
@@ -836,8 +862,8 @@
       return out;
     }
 
-    var STATE_KEY = "ny2027_state_v4";
-    var DATA_KEY = "ny2027_data_v4";
+    var STATE_KEY = "ny2027_state_v5";
+    var DATA_KEY = "ny2027_data_v5";
 
     var state = {};
     var datasets = createDefaultData();
@@ -851,7 +877,6 @@
     var lastDatasetsJson = "";
     var lastSyncError = "";
 
-    // Очередь неотправленных изменений (если пропала сеть)
     var pendingState = {};
     var datasetsDirty = false;
     var isFlushing = false;
@@ -897,9 +922,8 @@
       }
     }
 
-    // ИСПРАВЛЕНО: всегда добавляем "/" перед ".json", включая корень базы
-    function apiUrl(path) {
-      var base = DB_URL.replace(/\/+$/, "");
+    function buildUrl(baseUrl, path) {
+      var base = baseUrl.replace(/\/+$/, "");
       if (!path || path === "/") {
         path = "/";
       } else if (path.charAt(0) !== "/") {
@@ -908,20 +932,71 @@
       return base + path + ".json?t=" + Date.now();
     }
 
-    function fetchJson(path, options) {
+    // Универсальный запрос: fetch -> при ошибке XHR
+    function rawRequest(url, options) {
       options = options || {};
-      options.cache = "no-store";
-      return fetch(apiUrl(path), options).then(function(res) {
-        if (!res.ok) {
+      var method = options.method || "GET";
+      var headers = options.headers || {};
+      var body = options.body;
+
+      if (typeof fetch === "function") {
+        return fetch(url, {
+          method: method,
+          headers: headers,
+          body: body
+        }).then(function(res) {
           return res.text().then(function(txt) {
-            throw new Error("HTTP " + res.status + (txt ? ": " + txt.slice(0, 80) : ""));
+            if (!res.ok) {
+              throw new Error("HTTP " + res.status + (txt ? ": " + txt.slice(0, 60) : ""));
+            }
+            if (!txt) return null;
+            try { return JSON.parse(txt); } catch (e) { return null; }
           });
-        }
-        return res.text().then(function(txt) {
-          if (!txt) return null;
-          try { return JSON.parse(txt); } catch (e) { return null; }
         });
+      }
+
+      // Fallback XHR
+      return new Promise(function(resolve, reject) {
+        var xhr = new XMLHttpRequest();
+        xhr.open(method, url, true);
+        xhr.timeout = 8000;
+        Object.keys(headers).forEach(function(k) {
+          xhr.setRequestHeader(k, headers[k]);
+        });
+        xhr.onload = function() {
+          if (xhr.status >= 200 && xhr.status < 300) {
+            var txt = xhr.responseText;
+            if (!txt) return resolve(null);
+            try { resolve(JSON.parse(txt)); } catch (e) { resolve(null); }
+          } else {
+            reject(new Error("XHR HTTP " + xhr.status));
+          }
+        };
+        xhr.onerror = function() { reject(new Error("XHR network error")); };
+        xhr.ontimeout = function() { reject(new Error("XHR timeout")); };
+        xhr.send(body || null);
       });
+    }
+
+    function requestWithFallback(path, options) {
+      var startIdx = activeEndpointIdx;
+      var attempts = ENDPOINTS.length;
+
+      function tryNext(i, lastErr) {
+        if (i >= attempts) {
+          return Promise.reject(lastErr || new Error("Все адреса недоступны"));
+        }
+        var idx = (startIdx + i) % ENDPOINTS.length;
+        var url = buildUrl(ENDPOINTS[idx], path);
+        return rawRequest(url, options).then(function(data) {
+          activeEndpointIdx = idx;
+          return data;
+        }).catch(function(err) {
+          return tryNext(i + 1, err);
+        });
+      }
+
+      return tryNext(0, null);
     }
 
     function hasPendingWrites() {
@@ -944,7 +1019,7 @@
           patch[k] = pendingState[k] ? true : null;
         });
         chain = chain.then(function() {
-          return fetchJson("/state", {
+          return requestWithFallback("/state", {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(patch)
@@ -961,7 +1036,7 @@
       if (datasetsDirty) {
         var dsSnapshot = JSON.stringify(datasets);
         chain = chain.then(function() {
-          return fetchJson("/datasets", {
+          return requestWithFallback("/datasets", {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: dsSnapshot
@@ -992,7 +1067,7 @@
       lastSyncError = "";
 
       return flushPending().then(function() {
-        return fetchJson("/", { method: "GET" });
+        return requestWithFallback("/", { method: "GET" });
       }).then(function(root) {
         lastSyncOk = Date.now();
         consecutiveFailures = 0;
@@ -1003,7 +1078,6 @@
           return flushPending().then(function() { return true; });
         }
 
-        // 1. Списки (если нет неотправленных локальных изменений)
         if (!datasetsDirty) {
           var hasRemoteDatasets = root.datasets && typeof root.datasets === "object" && Object.keys(root.datasets).length > 0;
           if (hasRemoteDatasets) {
@@ -1021,7 +1095,6 @@
           }
         }
 
-        // 2. Отметки (не перезаписываем то, что ещё в очереди на отправку)
         var remoteState = (root.state && typeof root.state === "object") ? root.state : {};
         var changed = false;
 
@@ -1064,10 +1137,10 @@
 
     function forceSync() {
       haptic();
-      showToast("🔄 Проверяем связь...");
+      showToast("🔄 " + APP_VERSION + ": проверяем связь...");
       syncNow(true).then(function(ok) {
-        if (ok) showToast("✅ Синхронизировано");
-        else showToast("⚠️ " + (lastSyncError || "Нет связи"));
+        if (ok) showToast("✅ " + APP_VERSION + ": синхронизировано");
+        else showToast("⚠️ " + APP_VERSION + ": " + (lastSyncError || "Нет связи"));
       });
     }
 
