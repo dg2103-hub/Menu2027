@@ -258,7 +258,7 @@
       border: 1.5px solid var(--border);
       border-radius: 14px;
       padding: 12px 13px;
-      cursor: pointer;
+      cursor: default;
       transition: background 0.18s, border-color 0.18s;
       touch-action: pan-y;
       will-change: transform;
@@ -280,8 +280,8 @@
     }
 
     .chk {
-      width: 26px;
-      height: 26px;
+      width: 28px;
+      height: 28px;
       border-radius: 8px;
       border: 2px solid #64748b;
       display: flex;
@@ -292,6 +292,7 @@
       flex-shrink: 0;
       transition: all 0.18s;
       color: transparent;
+      cursor: pointer;
     }
 
     .item.done .chk {
@@ -535,7 +536,6 @@
   </header>
 
   <main>
-    <!-- ВКЛАДКА 1: ОБЩЕЕ МЕНЮ -->
     <section id="pane-menu" class="tab-pane active">
       <div class="progress-box">
         <div class="progress-top">
@@ -555,10 +555,9 @@
       <button class="reset-btn" onclick="resetSection('menu')">Сбросить готовность меню</button>
     </section>
 
-    <!-- ВКЛАДКА 2: НАТАЛЬЯ -->
     <section id="pane-natalia" class="tab-pane">
       <div class="info-banner">
-        👩‍🍳 Блюда с галочкой <b>V</b> из списка Натальи. Нажмите, чтобы отметить готовым, или <b>свайпните влево</b>, чтобы удалить.
+        👩‍🍳 Блюда с галочкой <b>V</b> из списка Натальи. Нажмите на квадратик слева, чтобы отметить готовым, или <b>свайпните влево</b>, чтобы удалить.
       </div>
 
       <div class="progress-box">
@@ -579,10 +578,9 @@
       <button class="reset-btn" onclick="resetSection('natalia')">Сбросить отметки Натальи</button>
     </section>
 
-    <!-- ВКЛАДКА 3: ПОКУПКИ ДЛЯ МАМЫ -->
     <section id="pane-mom" class="tab-pane">
       <div class="info-banner">
-        🛒 Список покупок для мамы. Нажимайте на пункты, чтобы отметить купленное. <b>Свайп влево</b> — удалить пункт.
+        🛒 Список покупок для мамы. Нажимайте на квадратик слева, чтобы отметить купленное. <b>Свайп влево</b> — удалить пункт.
       </div>
 
       <div class="progress-box">
@@ -600,7 +598,6 @@
 
   <button class="fab-add" onclick="openAddModal()" title="Добавить блюдо">＋</button>
 
-  <!-- Модальное окно добавления -->
   <div id="addModal" class="modal-overlay" onclick="if(event.target===this) closeAddModal()">
     <div class="modal-sheet">
       <div class="modal-title">
@@ -627,10 +624,7 @@
   <div id="toast">✅ Готово!</div>
 
   <script>
-    // =========================================================================
-    // ПРЯМАЯ СИНХРОНИЗАЦИЯ ЧЕРЕЗ FIREBASE REST API (без внешних скриптов)
-    // =========================================================================
-    var DB_URL = "https://kredit-ebe77-default-rtdb.europe-west1.firebasedatabase.app";
+    var DB_URL = "https://kredit-ebe77-default-rtdb.europe-west1.firebasedatabase.app/";
 
     var tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
     try {
@@ -656,7 +650,6 @@
       toastTimer = setTimeout(function() { el.classList.remove('show'); }, 1800);
     }
 
-    // ================== ДЕФОЛТНЫЕ ДАННЫЕ ==================
     function createDefaultData() {
       var menu = [
         {
@@ -669,24 +662,24 @@
             { id: "cezar", name: "Салат «Цезарь»", note: "3 порции детские • отмечено V", natalia: true },
             { id: "venok", name: "Венок овощной из руколы", note: "с брынзой, маслинами и помидорами • V", natalia: true },
             { id: "nozhki", name: "Куриные ножки, фаршированные грибами", note: "отмечено V • зона Натальи", natalia: true },
-            { id: "cheese_ananas", name: "Сыр с чесноком + с ананасом", note: "на помидорку, огурец (уточнить: мала?)" },
-            { id: "greek", name: "Греческий салат", note: "на 01.01.2027" }
+            { id: "cheese_ananas", name: "Сыр с чесноком + с ананасом", note: "на помидорку, огурец (уточнить: мала?)", natalia: false },
+            { id: "greek", name: "Греческий салат", note: "на 01.01.2027", natalia: false }
           ]
         },
         {
           cat: "🍖 Горячее",
           items: [
-            { id: "baby_potato", name: "Картофель бэби, перцы, грибы", note: "уточнить: кабачок?" },
-            { id: "meat_baked", name: "Мясо запечённое, рёбрышки", note: "уточнить: крылышки?" }
+            { id: "baby_potato", name: "Картофель бэби, перцы, грибы", note: "уточнить: кабачок?", natalia: false },
+            { id: "meat_baked", name: "Мясо запечённое, рёбрышки", note: "уточнить: крылышки?", natalia: false }
           ]
         },
         {
           cat: "🐟 Закуски",
           items: [
-            { id: "fish_salt", name: "Рыбка солёная", note: "" },
-            { id: "sausage_plate", name: "Колбасная тарелка", note: "" },
-            { id: "cheese_plate", name: "Сырная тарелка", note: "" },
-            { id: "caviar_toast", name: "Икра на бутербродах", note: "" }
+            { id: "fish_salt", name: "Рыбка солёная", note: "", natalia: false },
+            { id: "sausage_plate", name: "Колбасная тарелка", note: "", natalia: false },
+            { id: "cheese_plate", name: "Сырная тарелка", note: "", natalia: false },
+            { id: "caviar_toast", name: "Икра на бутербродах", note: "", natalia: false }
           ]
         },
         {
@@ -704,27 +697,27 @@
           items: [
             { id: "potato_cake", name: "Картошка пирожное", note: "отмечено V • зона Натальи", natalia: true },
             { id: "almond_pie", name: "Пирог миндальный", note: "отмечено V • зона Натальи", natalia: true },
-            { id: "candies", name: "Конфеты", note: "" },
-            { id: "mandarins", name: "Мандарины", note: "" }
+            { id: "candies", name: "Конфеты", note: "", natalia: false },
+            { id: "mandarins", name: "Мандарины", note: "", natalia: false }
           ]
         },
         {
           cat: "🍾 Напитки: Алкоголь",
           items: [
-            { id: "champagne", name: "Шампанское", note: "" },
+            { id: "champagne", name: "Шампанское", note: "", natalia: false },
             { id: "wine", name: "Вино", note: "отмечено V • зона Натальи", natalia: true },
-            { id: "choc_liqueur", name: "Ликёр шоколадный", note: "" },
-            { id: "beer", name: "Пиво", note: "" },
-            { id: "baimu", name: "Бейлис / Байму", note: "уточнить по рукописи" }
+            { id: "choc_liqueur", name: "Ликёр шоколадный", note: "", natalia: false },
+            { id: "beer", name: "Пиво", note: "", natalia: false },
+            { id: "baimu", name: "Бейлис / Байму", note: "уточнить по рукописи", natalia: false }
           ]
         },
         {
           cat: "🥤 Напитки: Соки, вода",
           items: [
             { id: "mineral", name: "Минералка", note: "отмечено V • 2 бут., море апельсин", natalia: true },
-            { id: "pepsi", name: "Пепси (2 бут.), море апельсин", note: "" },
-            { id: "juices", name: "Соки: яблочный без сах., земляничный, виноградный", note: "" },
-            { id: "coke", name: "Кока-Кола", note: "" }
+            { id: "pepsi", name: "Пепси (2 бут.), море апельсин", note: "", natalia: false },
+            { id: "juices", name: "Соки: яблочный без сах., земляничный, виноградный", note: "", natalia: false },
+            { id: "coke", name: "Кока-Кола", note: "", natalia: false }
           ]
         }
       ];
@@ -735,7 +728,9 @@
         if (filtered.length > 0) {
           natalia.push({
             cat: group.cat + " (V)",
-            items: filtered
+            items: filtered.map(function(it) {
+              return { id: it.id, name: it.name, note: it.note, natalia: true };
+            })
           });
         }
       });
@@ -744,60 +739,60 @@
         {
           cat: "🧀 Молочное, яйца, бакалея",
           items: [
-            { id: "mom_cheese", name: "Сыр", note: "" },
-            { id: "mom_garlic", name: "Чеснок", note: "" },
-            { id: "mom_mayo", name: "Майонез", note: "" },
-            { id: "mom_eggs", name: "Яйца", note: "" },
-            { id: "mom_pineapple", name: "Ананас консервированный", note: "" }
+            { id: "mom_cheese", name: "Сыр", note: "", natalia: false },
+            { id: "mom_garlic", name: "Чеснок", note: "", natalia: false },
+            { id: "mom_mayo", name: "Майонез", note: "", natalia: false },
+            { id: "mom_eggs", name: "Яйца", note: "", natalia: false },
+            { id: "mom_pineapple", name: "Ананас консервированный", note: "", natalia: false }
           ]
         },
         {
           cat: "🥓 Нарезка и овощи",
           items: [
-            { id: "mom_ham", name: "Ветчина", note: "" },
-            { id: "mom_yellow_cheese", name: "Сыр жёлтый", note: "" },
-            { id: "mom_tomatoes", name: "Помидоры", note: "" },
-            { id: "mom_pepper", name: "Сладкий перец", note: "сл. перец" },
-            { id: "mom_corn", name: "Кукуруза", note: "в записи стоит V" },
-            { id: "mom_olives", name: "Маслины", note: "в записи стоит V" }
+            { id: "mom_ham", name: "Ветчина", note: "", natalia: false },
+            { id: "mom_yellow_cheese", name: "Сыр жёлтый", note: "", natalia: false },
+            { id: "mom_tomatoes", name: "Помидоры", note: "", natalia: false },
+            { id: "mom_pepper", name: "Сладкий перец", note: "сл. перец", natalia: false },
+            { id: "mom_corn", name: "Кукуруза", note: "в записи стоит V", natalia: false },
+            { id: "mom_olives", name: "Маслины", note: "в записи стоит V", natalia: false }
           ]
         },
         {
           cat: "🍖 На горячее (запекание)",
           items: [
-            { id: "mom_baby_pot", name: "Картофель бэби", note: "" },
-            { id: "mom_pepper_small", name: "Перчик", note: "" },
-            { id: "mom_mushrooms", name: "Грибы", note: "" },
-            { id: "mom_meat", name: "Мясо на запекание", note: "" }
+            { id: "mom_baby_pot", name: "Картофель бэби", note: "", natalia: false },
+            { id: "mom_pepper_small", name: "Перчик", note: "", natalia: false },
+            { id: "mom_mushrooms", name: "Грибы", note: "", natalia: false },
+            { id: "mom_meat", name: "Мясо на запекание", note: "", natalia: false }
           ]
         },
         {
           cat: "🧀 Закуски и тарелки",
           items: [
-            { id: "mom_swiss_cheese", name: "Сыр (швейцарский) + сыр кусковой", note: "" },
-            { id: "mom_sausage", name: "Колбаса", note: "" },
-            { id: "mom_fish", name: "Рыба", note: "солёная" },
-            { id: "mom_caviar", name: "Икра", note: "" }
+            { id: "mom_swiss_cheese", name: "Сыр (швейцарский) + сыр кусковой", note: "", natalia: false },
+            { id: "mom_sausage", name: "Колбаса", note: "", natalia: false },
+            { id: "mom_fish", name: "Рыба", note: "солёная", natalia: false },
+            { id: "mom_caviar", name: "Икра", note: "", natalia: false }
           ]
         },
         {
           cat: "🥧 На пирог!",
           items: [
-            { id: "mom_lemons", name: "Лимон — 2 шт.", note: "для пирога" },
-            { id: "mom_butter", name: "Масло сливочное — 3 п.", note: "для пирога" }
+            { id: "mom_lemons", name: "Лимон — 2 шт.", note: "для пирога", natalia: false },
+            { id: "mom_butter", name: "Масло сливочное — 3 п.", note: "для пирога", natalia: false }
           ]
         },
         {
           cat: "🍬 Сладкое и напитки",
           items: [
-            { id: "mom_candies", name: "Конфеты", note: "" },
-            { id: "mom_mandarins", name: "Мандарины", note: "" },
-            { id: "mom_champagne", name: "Шампанское", note: "" },
-            { id: "mom_liqueur", name: "Ликёр шоколадный", note: "" },
-            { id: "mom_beer", name: "Пиво", note: "" },
-            { id: "mom_baimu", name: "Бейлис / Байму", note: "" },
-            { id: "mom_juices", name: "Соки", note: "" },
-            { id: "mom_coke", name: "Кока-Кола", note: "" }
+            { id: "mom_candies", name: "Конфеты", note: "", natalia: false },
+            { id: "mom_mandarins", name: "Мандарины", note: "", natalia: false },
+            { id: "mom_champagne", name: "Шампанское", note: "", natalia: false },
+            { id: "mom_liqueur", name: "Ликёр шоколадный", note: "", natalia: false },
+            { id: "mom_beer", name: "Пиво", note: "", natalia: false },
+            { id: "mom_baimu", name: "Бейлис / Байму", note: "", natalia: false },
+            { id: "mom_juices", name: "Соки", note: "", natalia: false },
+            { id: "mom_coke", name: "Кока-Кола", note: "", natalia: false }
           ]
         }
       ];
@@ -807,6 +802,7 @@
 
     function normalizeData(raw) {
       if (!raw || typeof raw !== 'object') return createDefaultData();
+
       function normList(list) {
         if (!list) return [];
         var arr = Array.isArray(list) ? list : Object.values(list);
@@ -816,8 +812,9 @@
           return {
             cat: g.cat || "Без категории",
             items: itemsArr.filter(Boolean).map(function(it) {
+              var id = it.id || ("item_" + Math.random().toString(36).slice(2, 9));
               return {
-                id: it.id,
+                id: id,
                 name: it.name || "",
                 note: it.note || "",
                 natalia: !!it.natalia
@@ -826,18 +823,19 @@
           };
         }).filter(function(g) { return g.items.length > 0; });
       }
+
       var out = {
         menu: normList(raw.menu),
         natalia: normList(raw.natalia),
         mom: normList(raw.mom)
       };
+
       if (!out.menu.length && !out.natalia.length && !out.mom.length) {
         return createDefaultData();
       }
       return out;
     }
 
-    // ================== СОСТОЯНИЕ ==================
     var STATE_KEY = "ny2027_state_v3";
     var DATA_KEY = "ny2027_data_v3";
 
@@ -849,8 +847,9 @@
 
     var lastSyncOk = 0;
     var isSyncing = false;
-    var recentLocalState = {}; // защита от перезаписи во время записи
+    var recentLocalState = {};
     var lastDatasetsJson = "";
+    var lastSyncError = "";
 
     function loadLocal() {
       try {
@@ -893,16 +892,25 @@
       }
     }
 
-    // ================== FIREBASE REST API ==================
     function apiUrl(path) {
-      return DB_URL + path + ".json?t=" + Date.now();
+      var base = DB_URL.replace(/\/+$/, "");
+      if (!path || path === "/") {
+        path = "";
+      } else if (path.charAt(0) !== "/") {
+        path = "/" + path;
+      }
+      return base + path + ".json?t=" + Date.now();
     }
 
     function fetchJson(path, options) {
       options = options || {};
       options.cache = "no-store";
       return fetch(apiUrl(path), options).then(function(res) {
-        if (!res.ok) throw new Error("HTTP " + res.status);
+        if (!res.ok) {
+          return res.text().then(function(txt) {
+            throw new Error("HTTP " + res.status + (txt ? ": " + txt.slice(0, 80) : ""));
+          });
+        }
         return res.text().then(function(txt) {
           if (!txt) return null;
           try { return JSON.parse(txt); } catch (e) { return null; }
@@ -911,29 +919,26 @@
     }
 
     function syncNow(force) {
-      if (isSyncing) return;
-      if (!force && document.hidden) return;
+      if (isSyncing) return Promise.resolve(false);
+      if (!force && document.hidden) return Promise.resolve(false);
       isSyncing = true;
+      lastSyncError = "";
 
-      fetchJson("", { method: "GET" }).then(function(root) {
+      return fetchJson("", { method: "GET" }).then(function(root) {
         lastSyncOk = Date.now();
+        lastSyncError = "";
         setBadge("online");
 
         if (!root || typeof root !== "object") {
-          // База пустая — инициализируем
-          var initPayload = {
-            state: state || {},
-            datasets: datasets || createDefaultData()
-          };
           return fetchJson("", {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(initPayload)
-          });
+            body: JSON.stringify({ state: {}, datasets: datasets })
+          }).then(function() { return true; });
         }
 
-        // 1. Синхронизация списков (datasets)
-        if (root.datasets) {
+        var hasRemoteDatasets = root.datasets && typeof root.datasets === "object" && Object.keys(root.datasets).length > 0;
+        if (hasRemoteDatasets) {
           var normRemote = normalizeData(root.datasets);
           var remoteJson = JSON.stringify(normRemote);
           if (remoteJson !== lastDatasetsJson) {
@@ -943,23 +948,17 @@
             renderAll();
           }
         } else {
-          // Если в базе ещё нет datasets — записываем текущие
-          fetchJson("/datasets", {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(datasets)
-          }).catch(function(){});
+          pushDatasets();
         }
 
-        // 2. Синхронизация отметок (state)
         var remoteState = (root.state && typeof root.state === "object") ? root.state : {};
         var now = Date.now();
         var changed = false;
 
-        // Обновляем локальный state из сервера, кроме тех ключей, что только что записали
         Object.keys(remoteState).forEach(function(k) {
-          if (!recentLocalState[k] || now - recentLocalState[k] > 2500) {
-            if (!state[k]) {
+          if (remoteState[k]) {
+            var protectedKey = recentLocalState[k] && now < recentLocalState[k];
+            if (!state[k] && !protectedKey) {
               state[k] = true;
               changed = true;
             }
@@ -968,7 +967,8 @@
 
         Object.keys(state).forEach(function(k) {
           if (!remoteState[k]) {
-            if (!recentLocalState[k] || now - recentLocalState[k] > 2500) {
+            var protectedKey = recentLocalState[k] && now < recentLocalState[k];
+            if (!protectedKey) {
               delete state[k];
               changed = true;
             }
@@ -979,32 +979,47 @@
           saveLocal();
           renderAll();
         }
+        return true;
       }).catch(function(err) {
+        lastSyncError = (err && err.message) ? err.message : "Ошибка сети";
         console.warn("Sync error:", err);
-        if (Date.now() - lastSyncOk > 12000) {
+        if (Date.now() - lastSyncOk > 8000) {
           setBadge("local");
         }
-      }).then(function() {
+        return false;
+      }).then(function(res) {
         isSyncing = false;
+        return res;
       });
     }
 
     function forceSync() {
       haptic();
-      showToast("🔄 Обновляем...");
-      syncNow(true);
+      showToast("🔄 Проверяем связь...");
+      syncNow(true).then(function(ok) {
+        if (ok) showToast("✅ Синхронизировано");
+        else showToast("⚠️ " + (lastSyncError || "Нет связи"));
+      });
     }
 
     function pushStateKey(id, val) {
-      recentLocalState[id] = Date.now();
-      fetchJson("/state/" + encodeURIComponent(id), {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: val ? "true" : "null"
-      }).then(function() {
+      recentLocalState[id] = Date.now() + 6000;
+      var urlPath = "/state/" + encodeURIComponent(id);
+      var opts;
+      if (val) {
+        opts = {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: "true"
+        };
+      } else {
+        opts = { method: "DELETE" };
+      }
+      return fetchJson(urlPath, opts).then(function() {
         lastSyncOk = Date.now();
         setBadge("online");
-      }).catch(function() {
+      }).catch(function(err) {
+        lastSyncError = err && err.message ? err.message : "Ошибка записи";
         setBadge("local");
       });
     }
@@ -1012,19 +1027,19 @@
     function pushDatasets() {
       lastDatasetsJson = JSON.stringify(datasets);
       saveLocal();
-      fetchJson("/datasets", {
+      return fetchJson("/datasets", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(datasets)
       }).then(function() {
         lastSyncOk = Date.now();
         setBadge("online");
-      }).catch(function() {
+      }).catch(function(err) {
+        lastSyncError = err && err.message ? err.message : "Ошибка записи";
         setBadge("local");
       });
     }
 
-    // ================== ДЕЙСТВИЯ ==================
     function isDone(id) {
       return !!state[id];
     }
@@ -1085,19 +1100,35 @@
     function resetSection(tab) {
       if (!confirm("Сбросить все отметки готовности в этом разделе у всех?")) return;
       var dataset = datasets[tab] || [];
+      var patch = {};
+      var now = Date.now();
+
       dataset.forEach(function(group) {
         if (!group.items) return;
         group.items.forEach(function(item) {
           delete state[item.id];
-          pushStateKey(item.id, false);
+          recentLocalState[item.id] = now + 6000;
+          patch[item.id] = null;
         });
       });
+
       saveLocal();
       renderAll();
+
+      fetchJson("/state", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch)
+      }).then(function() {
+        lastSyncOk = Date.now();
+        setBadge("online");
+      }).catch(function() {
+        setBadge("local");
+      });
+
       showToast("🔄 Отметки сброшены");
     }
 
-    // ================== ДОБАВЛЕНИЕ ==================
     function openAddModal() {
       haptic();
       closeSwipe();
@@ -1170,7 +1201,6 @@
       showToast("➕ Добавлено: " + name);
     }
 
-    // ================== СВАЙП И НАЖАТИЕ (ИСПРАВЛЕНО ДЛЯ iOS) ==================
     function attachSwipe(wrapper, card, tabKey, item) {
       var MAX_OFFSET = 88;
       var startX = 0;
@@ -1197,7 +1227,6 @@
         var dx = e.clientX - startX;
         var dy = e.clientY - startY;
 
-        // Не мешаем вертикальному скроллу
         if (!movedHorizontal && Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 8) {
           dragging = false;
           card.style.transition = "transform 0.2s ease";
@@ -1262,7 +1291,7 @@
       card.addEventListener("pointerup", pointerUp);
       card.addEventListener("pointercancel", pointerCancel);
 
-      // Нативный click — надёжно работает на iPhone
+      // Переключение ТОЛЬКО при нажатии на квадратик .chk
       card.addEventListener("click", function(e) {
         if (swipedRecently) {
           e.preventDefault();
@@ -1274,11 +1303,17 @@
           closeSwipe();
           return;
         }
+
+        var target = e.target;
+        var chkEl = target && target.closest ? target.closest(".chk") : null;
+        if (!chkEl) {
+          return;
+        }
+
         toggleItem(item.id, item.name);
       });
     }
 
-    // ================== ВКЛАДКИ И ФИЛЬТРЫ ==================
     function switchTab(tab) {
       activeTab = tab;
       haptic();
@@ -1307,7 +1342,6 @@
       renderAll();
     }
 
-    // ================== ОТРИСОВКА ==================
     function renderList(listElId, countElId, barElId, tabKey) {
       try {
         var container = document.getElementById(listElId);
@@ -1429,7 +1463,6 @@
       }
     });
 
-    // ================== ЗАПУСК ==================
     loadLocal();
     renderAll();
     setBadge("connecting");
