@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
   <title>Новогоднее меню 2027</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <!-- Firebase Compat SDK -->
-  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
   <style>
     :root {
       --bg: #0b1220;
@@ -222,6 +222,7 @@
       margin-bottom: 9px;
       background: var(--red);
       user-select: none;
+      -webkit-user-select: none;
     }
 
     .swipe-delete {
@@ -261,6 +262,8 @@
       transition: background 0.18s, border-color 0.18s;
       touch-action: pan-y;
       will-change: transform;
+      -webkit-user-select: none;
+      user-select: none;
     }
 
     .item.done {
@@ -433,7 +436,7 @@
       display: block;
     }
 
-    .modal-input, .modal-select, .modal-textarea {
+    .modal-input, .modal-select {
       width: 100%;
       background: #0f172a;
       border: 1.5px solid #334155;
@@ -445,14 +448,7 @@
       font-family: inherit;
     }
 
-    .modal-textarea {
-      min-height: 120px;
-      font-size: 12px;
-      font-family: monospace;
-      resize: vertical;
-    }
-
-    .modal-input:focus, .modal-select:focus, .modal-textarea:focus {
+    .modal-input:focus, .modal-select:focus {
       border-color: var(--accent);
     }
 
@@ -519,7 +515,7 @@
   <header>
     <div class="title-row">
       <h1>🎄 Новогоднее меню</h1>
-      <span id="syncBadge" class="sync-badge local" onclick="openSyncModal()">🟡 Подключение...</span>
+      <span id="syncBadge" class="sync-badge local" onclick="forceSync()">🟡 Подключение...</span>
     </div>
 
     <div class="top-tabs">
@@ -628,38 +624,13 @@
     </div>
   </div>
 
-  <!-- Модальное окно настройки Firebase -->
-  <div id="syncModal" class="modal-overlay" onclick="if(event.target===this) closeSyncModal()">
-    <div class="modal-sheet">
-      <div class="modal-title">
-        <span>Настройка синхронизации</span>
-        <button class="modal-close" onclick="closeSyncModal()">✕</button>
-      </div>
-
-      <div class="info-banner" style="margin-bottom: 10px;">
-        База уже подключена. Если нужно изменить адрес — вставьте новый <b>databaseURL</b> или JSON конфиг.
-      </div>
-
-      <label class="field-label">JSON конфигурации Firebase</label>
-      <textarea id="fbConfigInput" class="modal-textarea"></textarea>
-
-      <div class="modal-actions">
-        <button class="btn-cancel" onclick="closeSyncModal()">Закрыть</button>
-        <button class="btn-save" onclick="saveFbConfig()">Сохранить и подключить</button>
-      </div>
-    </div>
-  </div>
-
   <div id="toast">✅ Готово!</div>
 
   <script>
     // =========================================================================
-    // ГОТОВЫЙ КОНФИГ FIREBASE (уже с вашей ссылкой)
+    // ПРЯМАЯ СИНХРОНИЗАЦИЯ ЧЕРЕЗ FIREBASE REST API (без внешних скриптов)
     // =========================================================================
-    const FIREBASE_CONFIG = {
-      databaseURL: "https://kredit-ebe77-default-rtdb.europe-west1.firebasedatabase.app/",
-      projectId: "kredit-ebe77"
-    };
+    var DB_URL = "https://kredit-ebe77-default-rtdb.europe-west1.firebasedatabase.app";
 
     var tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
     try {
@@ -839,7 +810,7 @@
       function normList(list) {
         if (!list) return [];
         var arr = Array.isArray(list) ? list : Object.values(list);
-        return arr.map(function(g) {
+        return arr.filter(Boolean).map(function(g) {
           var itemsRaw = g && g.items ? g.items : {};
           var itemsArr = Array.isArray(itemsRaw) ? itemsRaw : Object.values(itemsRaw);
           return {
@@ -849,24 +820,26 @@
                 id: it.id,
                 name: it.name || "",
                 note: it.note || "",
-                natalia: !!it.natalia,
-                checked: !!it.checked
+                natalia: !!it.natalia
               };
             })
           };
         }).filter(function(g) { return g.items.length > 0; });
       }
-      return {
+      var out = {
         menu: normList(raw.menu),
         natalia: normList(raw.natalia),
         mom: normList(raw.mom)
       };
+      if (!out.menu.length && !out.natalia.length && !out.mom.length) {
+        return createDefaultData();
+      }
+      return out;
     }
 
-    // ================== СОСТОЯНИЕ И FIREBASE ==================
-    var STATE_KEY = "ny2027_state_v2";
+    // ================== СОСТОЯНИЕ ==================
+    var STATE_KEY = "ny2027_state_v3";
     var DATA_KEY = "ny2027_data_v3";
-    var FB_CFG_KEY = "ny2027_fb_config";
 
     var state = {};
     var datasets = createDefaultData();
@@ -874,10 +847,12 @@
     var filters = { menu: "all", natalia: "all", mom: "all" };
     var openSwipe = null;
 
-    var db = null;
-    var fbReady = false;
+    var lastSyncOk = 0;
+    var isSyncing = false;
+    var recentLocalState = {}; // защита от перезаписи во время записи
+    var lastDatasetsJson = "";
 
-    function loadLocalFallback() {
+    function loadLocal() {
       try {
         var rawState = localStorage.getItem(STATE_KEY);
         if (rawState) state = JSON.parse(rawState) || {};
@@ -889,99 +864,164 @@
           var parsed = JSON.parse(rawData);
           if (parsed && parsed.menu && parsed.natalia && parsed.mom) {
             datasets = normalizeData(parsed);
+            lastDatasetsJson = JSON.stringify(datasets);
             return;
           }
         }
       } catch (e) {}
       datasets = createDefaultData();
+      lastDatasetsJson = JSON.stringify(datasets);
     }
 
-    function saveLocalBackup() {
+    function saveLocal() {
       try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch (e) {}
       try { localStorage.setItem(DATA_KEY, JSON.stringify(datasets)); } catch (e) {}
     }
 
-    function getFirebaseConfig() {
-      try {
-        var saved = localStorage.getItem(FB_CFG_KEY);
-        if (saved) {
-          var parsed = JSON.parse(saved);
-          if (parsed && parsed.databaseURL) return parsed;
-        }
-      } catch (e) {}
-      return FIREBASE_CONFIG;
-    }
-
-    function setSyncBadge(status) {
+    function setBadge(mode) {
       var el = document.getElementById("syncBadge");
       if (!el) return;
-      if (status === "online") {
+      if (mode === "online") {
         el.className = "sync-badge online";
         el.textContent = "🟢 Общая синхронизация";
-      } else if (status === "connecting") {
+      } else if (mode === "connecting") {
         el.className = "sync-badge local";
-        el.textContent = "🟡 Подключение...";
+        el.textContent = "🟡 Синхронизация...";
       } else {
         el.className = "sync-badge local";
-        el.textContent = "🟡 Локально";
+        el.textContent = "🟡 Локально (нет связи)";
       }
     }
 
-    function initFirebase() {
-      var cfg = getFirebaseConfig();
-      if (!cfg || !cfg.databaseURL) {
-        fbReady = false;
-        setSyncBadge("local");
-        return;
-      }
+    // ================== FIREBASE REST API ==================
+    function apiUrl(path) {
+      return DB_URL + path + ".json?t=" + Date.now();
+    }
 
-      setSyncBadge("connecting");
+    function fetchJson(path, options) {
+      options = options || {};
+      options.cache = "no-store";
+      return fetch(apiUrl(path), options).then(function(res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.text().then(function(txt) {
+          if (!txt) return null;
+          try { return JSON.parse(txt); } catch (e) { return null; }
+        });
+      });
+    }
 
-      try {
-        if (!firebase.apps.length) {
-          firebase.initializeApp(cfg);
+    function syncNow(force) {
+      if (isSyncing) return;
+      if (!force && document.hidden) return;
+      isSyncing = true;
+
+      fetchJson("", { method: "GET" }).then(function(root) {
+        lastSyncOk = Date.now();
+        setBadge("online");
+
+        if (!root || typeof root !== "object") {
+          // База пустая — инициализируем
+          var initPayload = {
+            state: state || {},
+            datasets: datasets || createDefaultData()
+          };
+          return fetchJson("", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(initPayload)
+          });
         }
-        db = firebase.database();
-        fbReady = true;
 
-        // Отслеживаем реальное состояние соединения с Firebase
-        db.ref(".info/connected").on("value", function(snap) {
-          var connected = !!snap.val();
-          setSyncBadge(connected ? "online" : "connecting");
-        });
-
-        // Слушаем отметки готовности (state)
-        db.ref("state").on("value", function(snap) {
-          var val = snap.val();
-          state = (val && typeof val === "object") ? val : {};
-          saveLocalBackup();
-          renderAll();
-        }, function(err) {
-          console.warn("Firebase state error:", err);
-        });
-
-        // Слушаем списки (datasets)
-        db.ref("datasets").on("value", function(snap) {
-          if (!snap.exists()) {
-            db.ref("datasets").transaction(function(current) {
-              return current || createDefaultData();
-            }).then(function() {
-              showToast("☁️ Общий список создан");
-            });
-            return;
+        // 1. Синхронизация списков (datasets)
+        if (root.datasets) {
+          var normRemote = normalizeData(root.datasets);
+          var remoteJson = JSON.stringify(normRemote);
+          if (remoteJson !== lastDatasetsJson) {
+            datasets = normRemote;
+            lastDatasetsJson = remoteJson;
+            saveLocal();
+            renderAll();
           }
-          datasets = normalizeData(snap.val());
-          saveLocalBackup();
-          renderAll();
-        }, function(err) {
-          console.warn("Firebase datasets error:", err);
+        } else {
+          // Если в базе ещё нет datasets — записываем текущие
+          fetchJson("/datasets", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(datasets)
+          }).catch(function(){});
+        }
+
+        // 2. Синхронизация отметок (state)
+        var remoteState = (root.state && typeof root.state === "object") ? root.state : {};
+        var now = Date.now();
+        var changed = false;
+
+        // Обновляем локальный state из сервера, кроме тех ключей, что только что записали
+        Object.keys(remoteState).forEach(function(k) {
+          if (!recentLocalState[k] || now - recentLocalState[k] > 2500) {
+            if (!state[k]) {
+              state[k] = true;
+              changed = true;
+            }
+          }
         });
 
-      } catch (e) {
-        console.warn("Firebase init failed:", e);
-        fbReady = false;
-        setSyncBadge("local");
-      }
+        Object.keys(state).forEach(function(k) {
+          if (!remoteState[k]) {
+            if (!recentLocalState[k] || now - recentLocalState[k] > 2500) {
+              delete state[k];
+              changed = true;
+            }
+          }
+        });
+
+        if (changed) {
+          saveLocal();
+          renderAll();
+        }
+      }).catch(function(err) {
+        console.warn("Sync error:", err);
+        if (Date.now() - lastSyncOk > 12000) {
+          setBadge("local");
+        }
+      }).then(function() {
+        isSyncing = false;
+      });
+    }
+
+    function forceSync() {
+      haptic();
+      showToast("🔄 Обновляем...");
+      syncNow(true);
+    }
+
+    function pushStateKey(id, val) {
+      recentLocalState[id] = Date.now();
+      fetchJson("/state/" + encodeURIComponent(id), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: val ? "true" : "null"
+      }).then(function() {
+        lastSyncOk = Date.now();
+        setBadge("online");
+      }).catch(function() {
+        setBadge("local");
+      });
+    }
+
+    function pushDatasets() {
+      lastDatasetsJson = JSON.stringify(datasets);
+      saveLocal();
+      fetchJson("/datasets", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(datasets)
+      }).then(function() {
+        lastSyncOk = Date.now();
+        setBadge("online");
+      }).catch(function() {
+        setBadge("local");
+      });
     }
 
     // ================== ДЕЙСТВИЯ ==================
@@ -999,20 +1039,14 @@
 
     function toggleItem(id, name) {
       var next = !isDone(id);
-      state[id] = next;
+      if (next) state[id] = true;
+      else delete state[id];
 
-      if (fbReady && db) {
-        if (next) {
-          db.ref("state/" + id).set(true).catch(function(){});
-        } else {
-          db.ref("state/" + id).remove().catch(function(){});
-        }
-      }
-
-      saveLocalBackup();
+      saveLocal();
       haptic();
       closeSwipe();
       renderAll();
+      pushStateKey(id, next);
       showToast(next ? "✅ Готово: " + name : "⬜ Ожидает: " + name);
     }
 
@@ -1021,15 +1055,18 @@
       if (!list) return;
       for (var i = 0; i < list.length; i++) {
         var g = list[i];
+        if (!g || !g.items) continue;
         g.items = g.items.filter(function(it) { return it.id !== itemId; });
       }
-      ds[tabKey] = list.filter(function(g) { return g.items.length > 0; });
+      ds[tabKey] = list.filter(function(g) { return g && g.items && g.items.length > 0; });
 
       if (tabKey === "menu") {
         ds.natalia.forEach(function(g) {
-          g.items = g.items.filter(function(it) { return it.id !== itemId; });
+          if (g && g.items) {
+            g.items = g.items.filter(function(it) { return it.id !== itemId; });
+          }
         });
-        ds.natalia = ds.natalia.filter(function(g) { return g.items.length > 0; });
+        ds.natalia = ds.natalia.filter(function(g) { return g && g.items && g.items.length > 0; });
       }
     }
 
@@ -1039,18 +1076,8 @@
 
       removeFromDatasets(datasets, tabKey, itemId);
       delete state[itemId];
-      saveLocalBackup();
-
-      if (fbReady && db) {
-        db.ref("datasets").transaction(function(current) {
-          if (!current) return current;
-          var norm = normalizeData(current);
-          removeFromDatasets(norm, tabKey, itemId);
-          return norm;
-        }).catch(function(){});
-        db.ref("state/" + itemId).remove().catch(function(){});
-      }
-
+      pushDatasets();
+      pushStateKey(itemId, false);
       renderAll();
       showToast("🗑 Удалено: " + itemName);
     }
@@ -1059,14 +1086,13 @@
       if (!confirm("Сбросить все отметки готовности в этом разделе у всех?")) return;
       var dataset = datasets[tab] || [];
       dataset.forEach(function(group) {
+        if (!group.items) return;
         group.items.forEach(function(item) {
-          state[item.id] = false;
-          if (fbReady && db) {
-            db.ref("state/" + item.id).remove().catch(function(){});
-          }
+          delete state[item.id];
+          pushStateKey(item.id, false);
         });
       });
-      saveLocalBackup();
+      saveLocal();
       renderAll();
       showToast("🔄 Отметки сброшены");
     }
@@ -1121,49 +1147,37 @@
       }
 
       var newId = "custom_" + Date.now() + "_" + Math.floor(Math.random() * 1000);
-      var newItem = { id: newId, name: name, note: note, natalia: false };
+      var newItem = { id: newId, name: name, note: note, natalia: activeTab === "natalia" };
 
-      function applyAdd(ds) {
-        var list = ds[activeTab];
-        if (!list) list = ds[activeTab] = [];
-        var targetGroup = null;
-        if (cat !== "__NEW__") {
-          for (var i = 0; i < list.length; i++) {
-            if (list[i].cat === cat) { targetGroup = list[i]; break; }
-          }
+      var list = datasets[activeTab];
+      if (!list) list = datasets[activeTab] = [];
+      var targetGroup = null;
+      if (cat !== "__NEW__") {
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].cat === cat) { targetGroup = list[i]; break; }
         }
-        if (!targetGroup) {
-          targetGroup = { cat: "📌 Добавленные", items: [] };
-          list.push(targetGroup);
-        }
-        targetGroup.items.push(newItem);
       }
-
-      applyAdd(datasets);
-      saveLocalBackup();
-
-      if (fbReady && db) {
-        db.ref("datasets").transaction(function(current) {
-          var norm = current ? normalizeData(current) : createDefaultData();
-          applyAdd(norm);
-          return norm;
-        }).catch(function(){});
+      if (!targetGroup) {
+        targetGroup = { cat: "📌 Добавленные", items: [] };
+        list.push(targetGroup);
       }
+      targetGroup.items.push(newItem);
 
+      pushDatasets();
       haptic();
       closeAddModal();
       renderAll();
       showToast("➕ Добавлено: " + name);
     }
 
-    // ================== СВАЙП ВЛЕВО ==================
+    // ================== СВАЙП И НАЖАТИЕ (ИСПРАВЛЕНО ДЛЯ iOS) ==================
     function attachSwipe(wrapper, card, tabKey, item) {
       var MAX_OFFSET = 88;
       var startX = 0;
       var startY = 0;
       var startOffset = 0;
       var dragging = false;
-      var moved = false;
+      var movedHorizontal = false;
       var swipedRecently = false;
 
       function pointerDown(e) {
@@ -1173,7 +1187,7 @@
         startY = e.clientY;
         startOffset = parseInt(card.dataset.offset || "0", 10);
         dragging = true;
-        moved = false;
+        movedHorizontal = false;
         swipedRecently = false;
         card.style.transition = "none";
       }
@@ -1182,7 +1196,18 @@
         if (!dragging) return;
         var dx = e.clientX - startX;
         var dy = e.clientY - startY;
-        if (Math.abs(dx) > 6 || Math.abs(dy) > 6) moved = true;
+
+        // Не мешаем вертикальному скроллу
+        if (!movedHorizontal && Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 8) {
+          dragging = false;
+          card.style.transition = "transform 0.2s ease";
+          return;
+        }
+
+        if (!movedHorizontal && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy)) {
+          movedHorizontal = true;
+        }
+        if (!movedHorizontal) return;
 
         var next = startOffset + dx;
         if (next > 0) next = 0;
@@ -1195,14 +1220,8 @@
         dragging = false;
         card.style.transition = "transform 0.2s ease";
 
-        if (!moved) {
-          if (startOffset < 0) {
-            closeSwipe();
-            swipedRecently = true;
-          } else {
-            toggleItem(item.id, item.name);
-            swipedRecently = true;
-          }
+        if (!movedHorizontal) {
+          card.style.transform = "translateX(" + startOffset + "px)";
           return;
         }
 
@@ -1243,12 +1262,19 @@
       card.addEventListener("pointerup", pointerUp);
       card.addEventListener("pointercancel", pointerCancel);
 
+      // Нативный click — надёжно работает на iPhone
       card.addEventListener("click", function(e) {
         if (swipedRecently) {
           e.preventDefault();
           e.stopPropagation();
           swipedRecently = false;
+          return;
         }
+        if (parseInt(card.dataset.offset || "0", 10) < 0) {
+          closeSwipe();
+          return;
+        }
+        toggleItem(item.id, item.name);
       });
     }
 
@@ -1283,153 +1309,118 @@
 
     // ================== ОТРИСОВКА ==================
     function renderList(listElId, countElId, barElId, tabKey) {
-      var container = document.getElementById(listElId);
-      var countEl = document.getElementById(countElId);
-      var barEl = document.getElementById(barElId);
-      if (!container) return;
+      try {
+        var container = document.getElementById(listElId);
+        var countEl = document.getElementById(countElId);
+        var barEl = document.getElementById(barElId);
+        if (!container || !countEl || !barEl) return;
 
-      var dataset = datasets[tabKey] || [];
-      var total = 0;
-      var done = 0;
+        var dataset = datasets[tabKey] || [];
+        var total = 0;
+        var done = 0;
 
-      dataset.forEach(function(group) {
-        group.items.forEach(function(item) {
-          total++;
-          if (isDone(item.id)) done++;
+        dataset.forEach(function(group) {
+          if (!group || !group.items) return;
+          group.items.forEach(function(item) {
+            total++;
+            if (isDone(item.id)) done++;
+          });
         });
-      });
 
-      countEl.textContent = done + " / " + total;
-      barEl.style.width = total > 0 ? Math.round((done / total) * 100) + "%" : "0%";
+        countEl.textContent = done + " / " + total;
+        barEl.style.width = total > 0 ? Math.round((done / total) * 100) + "%" : "0%";
 
-      container.innerHTML = "";
-      var currentFilter = filters[tabKey] || "all";
+        container.innerHTML = "";
+        var currentFilter = filters[tabKey] || "all";
 
-      if (total === 0) {
-        container.innerHTML = '<div class="info-banner">Список пуст. Нажмите «＋» внизу справа, чтобы добавить блюдо.</div>';
-        return;
+        if (total === 0) {
+          container.innerHTML = '<div class="info-banner">Список пуст. Нажмите «＋» внизу справа, чтобы добавить блюдо.</div>';
+          return;
+        }
+
+        dataset.forEach(function(group) {
+          if (!group || !group.items) return;
+          var visible = group.items.filter(function(item) {
+            var d = isDone(item.id);
+            if (currentFilter === "done") return d;
+            if (currentFilter === "pending") return !d;
+            return true;
+          });
+
+          if (visible.length === 0) return;
+
+          var catDiv = document.createElement("div");
+          catDiv.className = "cat-title";
+          catDiv.textContent = group.cat;
+          container.appendChild(catDiv);
+
+          visible.forEach(function(item) {
+            var d = isDone(item.id);
+
+            var wrap = document.createElement("div");
+            wrap.className = "swipe-wrap";
+
+            var delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.className = "swipe-delete";
+            delBtn.innerHTML = '<span class="trash-icon">🗑</span><span>Удалить</span>';
+            delBtn.onclick = function(e) {
+              e.stopPropagation();
+              deleteItem(tabKey, item.id, item.name);
+            };
+
+            var card = document.createElement("div");
+            card.className = "item" + (d ? " done" : "");
+            card.dataset.offset = "0";
+
+            var left = document.createElement("div");
+            left.className = "item-left";
+
+            var chk = document.createElement("div");
+            chk.className = "chk";
+            chk.textContent = d ? "✓" : "";
+
+            var txt = document.createElement("div");
+            txt.className = "item-text";
+
+            var nm = document.createElement("div");
+            nm.className = "item-name";
+            nm.textContent = item.name;
+
+            txt.appendChild(nm);
+            if (item.note) {
+              var nt = document.createElement("div");
+              nt.className = "item-note";
+              nt.textContent = item.note;
+              txt.appendChild(nt);
+            }
+
+            left.appendChild(chk);
+            left.appendChild(txt);
+
+            var badge = document.createElement("span");
+            badge.className = "status-badge " + (d ? "ready" : "pending");
+            badge.textContent = d ? "ГОТОВО ✅" : (tabKey === "mom" ? "Купить" : "Ожидает");
+
+            card.appendChild(left);
+            card.appendChild(badge);
+
+            attachSwipe(wrap, card, tabKey, item);
+
+            wrap.appendChild(delBtn);
+            wrap.appendChild(card);
+            container.appendChild(wrap);
+          });
+        });
+      } catch (e) {
+        console.warn("Render error in", tabKey, e);
       }
-
-      dataset.forEach(function(group) {
-        var visible = group.items.filter(function(item) {
-          var d = isDone(item.id);
-          if (currentFilter === "done") return d;
-          if (currentFilter === "pending") return !d;
-          return true;
-        });
-
-        if (visible.length === 0) return;
-
-        var catDiv = document.createElement("div");
-        catDiv.className = "cat-title";
-        catDiv.textContent = group.cat;
-        container.appendChild(catDiv);
-
-        visible.forEach(function(item) {
-          var d = isDone(item.id);
-
-          var wrap = document.createElement("div");
-          wrap.className = "swipe-wrap";
-
-          var delBtn = document.createElement("button");
-          delBtn.type = "button";
-          delBtn.className = "swipe-delete";
-          delBtn.innerHTML = '<span class="trash-icon">🗑</span><span>Удалить</span>';
-          delBtn.onclick = function(e) {
-            e.stopPropagation();
-            deleteItem(tabKey, item.id, item.name);
-          };
-
-          var card = document.createElement("div");
-          card.className = "item" + (d ? " done" : "");
-          card.dataset.offset = "0";
-
-          var left = document.createElement("div");
-          left.className = "item-left";
-
-          var chk = document.createElement("div");
-          chk.className = "chk";
-          chk.textContent = d ? "✓" : "";
-
-          var txt = document.createElement("div");
-          txt.className = "item-text";
-
-          var nm = document.createElement("div");
-          nm.className = "item-name";
-          nm.textContent = item.name;
-
-          txt.appendChild(nm);
-          if (item.note) {
-            var nt = document.createElement("div");
-            nt.className = "item-note";
-            nt.textContent = item.note;
-            txt.appendChild(nt);
-          }
-
-          left.appendChild(chk);
-          left.appendChild(txt);
-
-          var badge = document.createElement("span");
-          badge.className = "status-badge " + (d ? "ready" : "pending");
-          badge.textContent = d ? "ГОТОВО ✅" : (tabKey === "mom" ? "Купить" : "Ожидает");
-
-          card.appendChild(left);
-          card.appendChild(badge);
-
-          attachSwipe(wrap, card, tabKey, item);
-
-          wrap.appendChild(delBtn);
-          wrap.appendChild(card);
-          container.appendChild(wrap);
-        });
-      });
     }
 
     function renderAll() {
       renderList("menu-list", "menu-count", "menu-bar", "menu");
       renderList("natalia-list", "natalia-count", "natalia-bar", "natalia");
       renderList("mom-list", "mom-count", "mom-bar", "mom");
-    }
-
-    // ================== НАСТРОЙКА В ПРИЛОЖЕНИИ ==================
-    function openSyncModal() {
-      haptic();
-      closeSwipe();
-      var modal = document.getElementById("syncModal");
-      var area = document.getElementById("fbConfigInput");
-      var cfg = getFirebaseConfig();
-      area.value = cfg ? JSON.stringify(cfg, null, 2) : "";
-      modal.classList.add("open");
-    }
-
-    function closeSyncModal() {
-      document.getElementById("syncModal").classList.remove("open");
-    }
-
-    function saveFbConfig() {
-      var raw = document.getElementById("fbConfigInput").value.trim();
-      if (!raw) {
-        showToast("⚠️ Вставьте JSON конфигурации");
-        return;
-      }
-      try {
-        var cleaned = raw
-          .replace(/^\s*(const|let|var)\s+\w+\s*=\s*/i, "")
-          .replace(/;\s*$/, "")
-          .replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":')
-          .replace(/'/g, '"');
-        var parsed = JSON.parse(cleaned);
-        if (!parsed.databaseURL) {
-          showToast("⚠️ В конфиге нет databaseURL");
-          return;
-        }
-        localStorage.setItem(FB_CFG_KEY, JSON.stringify(parsed));
-        showToast("🔄 Подключаем...");
-        closeSyncModal();
-        setTimeout(function() { location.reload(); }, 400);
-      } catch (e) {
-        showToast("⚠️ Ошибка JSON: проверьте формат");
-      }
     }
 
     document.addEventListener("pointerdown", function(e) {
@@ -1439,9 +1430,22 @@
     });
 
     // ================== ЗАПУСК ==================
-    loadLocalFallback();
+    loadLocal();
     renderAll();
-    initFirebase();
+    setBadge("connecting");
+    syncNow(true);
+
+    setInterval(function() {
+      if (!document.hidden) syncNow(false);
+    }, 2000);
+
+    document.addEventListener("visibilitychange", function() {
+      if (!document.hidden) syncNow(true);
+    });
+
+    window.addEventListener("focus", function() {
+      syncNow(true);
+    });
   </script>
 </body>
 </html>
